@@ -1,0 +1,304 @@
+@use 'sass:map';
+
+/* =========================================================
+   Full-Spectrum Labs Theme
+   Identity: dark-spectrum operator UI
+   ========================================================= */
+
+/* -----------------------------
+   1) RAW TOKENS
+   ----------------------------- */
+
+$fsl-color-void: #0a0b10;
+$fsl-color-abyss: #0f1117;
+$fsl-color-panel: #151821;
+$fsl-color-panel-2: #1b2030;
+$fsl-color-panel-3: #22283a;
+$fsl-color-border: #2b3248;
+$fsl-color-border-strong: #3a4461;
+
+$fsl-color-text: #e6eaf2;
+$fsl-color-text-soft: #aab3c5;
+$fsl-color-text-muted: #7d879d;
+$fsl-color-text-faint: #5a6277;
+
+$fsl-color-violet: #bd93f9;
+$fsl-color-violet-deep: #9f6df2;
+$fsl-color-cyan: #8be9fd;
+$fsl-color-cyan-deep: #5ed8f7;
+$fsl-color-magenta: #ff79c6;
+$fsl-color-green: #50fa7b;
+$fsl-color-amber: #ffb86c;
+$fsl-color-red: #ff5555;
+
+$fsl-color-overlay: rgba(10, 11, 16, 0.72);
+$fsl-color-glass: rgba(255, 255, 255, 0.04);
+$fsl-color-glass-strong: rgba(255, 255, 255, 0.08);
+
+$fsl-gradient-brand: linear-gradient(
+  135deg,
+  #bd93f9 0%,
+  #8be9fd 55%,
+  #ff79c6 100%
+);
+
+$fsl-gradient-panel: linear-gradient(
+  180deg,
+  rgba(255, 255, 255, 0.03) 0%,
+  rgba(255, 255, 255, 0.01) 100%
+);
+
+$fsl-gradient-border: linear-gradient(
+  135deg,
+  rgba(189, 147, 249, 0.6),
+  rgba(139, 233, 253, 0.35),
+  rgba(255, 121, 198, 0.45)
+);
+
+$fsl-font-sans:
+  Inter,
+  'Segoe UI',
+  Roboto,
+  'Helvetica Neue',
+  Arial,
+  sans-serif;
+
+$fsl-font-mono:
+  'Fira Code',
+  'JetBrains Mono',
+  'Cascadia Code',
+  monospace;
+
+$fsl-radius-xs: 0.375rem;
+$fsl-radius-sm: 0.5rem;
+$fsl-radius-md: 0.75rem;
+$fsl-radius-lg: 1rem;
+$fsl-radius-xl: 1.25rem;
+$fsl-radius-2xl: 1.5rem;
+
+$fsl-space-1: 0.25rem;
+$fsl-space-2: 0.5rem;
+$fsl-space-3: 0.75rem;
+$fsl-space-4: 1rem;
+$fsl-space-5: 1.25rem;
+$fsl-space-6: 1.5rem;
+$fsl-space-8: 2rem;
+$fsl-space-10: 2.5rem;
+$fsl-space-12: 3rem;
+
+$fsl-shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.18);
+$fsl-shadow-md: 0 12px 28px rgba(0, 0, 0, 0.28);
+$fsl-shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.38);
+$fsl-shadow-glow-violet:
+  0 0 0 1px rgba(189, 147, 249, 0.16),
+  0 0 20px rgba(189, 147, 249, 0.14);
+$fsl-shadow-glow-cyan:
+  0 0 0 1px rgba(139, 233, 253, 0.16),
+  0 0 20px rgba(139, 233, 253, 0.12);
+
+/* -----------------------------
+   2) SEMANTIC TOKENS
+   ----------------------------- */
+
+$fsl-semantic-colors: (
+  'bg': $fsl-color-void,
+  'bg-elevated': $fsl-color-abyss,
+  'surface': $fsl-color-panel,
+  'surface-2': $fsl-color-panel-2,
+  'surface-3': $fsl-color-panel-3,
+  'border': $fsl-color-border,
+  'border-strong': $fsl-color-border-strong,
+  'text': $fsl-color-text,
+  'text-soft': $fsl-color-text-soft,
+  'text-muted': $fsl-color-text-muted,
+  'primary': $fsl-color-violet,
+  'primary-strong': $fsl-color-violet-deep,
+  'accent': $fsl-color-cyan,
+  'accent-strong': $fsl-color-cyan-deep,
+  'creative': $fsl-color-magenta,
+  'success': $fsl-color-green,
+  'warning': $fsl-color-amber,
+  'danger': $fsl-color-red
+);
+
+/* -----------------------------
+   3) FUNCTIONS
+   ----------------------------- */
+
+@function fsl($token) {
+  @return map.get($fsl-semantic-colors, $token);
+}
+
+/* -----------------------------
+   4) MIXINS
+   ----------------------------- */
+
+@mixin fsl-focus-ring($color: $fsl-color-cyan) {
+  outline: none;
+  box-shadow:
+    0 0 0 1px rgba($color, 0.28),
+    0 0 0 4px rgba($color, 0.14),
+    0 0 24px rgba($color, 0.12);
+}
+
+@mixin fsl-panel($padding: $fsl-space-6, $radius: $fsl-radius-xl) {
+  position: relative;
+  padding: $padding;
+  border-radius: $radius;
+  background:
+    $fsl-gradient-panel,
+    fsl('surface');
+  border: 1px solid fsl('border');
+  box-shadow: $fsl-shadow-md;
+  backdrop-filter: blur(14px);
+}
+
+@mixin fsl-panel-interactive {
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background 160ms ease;
+
+  &:hover {
+    transform: translateY(-2px);
+    border-color: rgba($fsl-color-cyan, 0.32);
+    box-shadow:
+      $fsl-shadow-lg,
+      0 0 0 1px rgba($fsl-color-cyan, 0.08);
+  }
+}
+
+@mixin fsl-glow-border {
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: $fsl-gradient-border;
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    opacity: 0.75;
+  }
+}
+
+@mixin fsl-button-base {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: $fsl-space-2;
+  min-height: 2.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid transparent;
+  border-radius: $fsl-radius-lg;
+  font-family: $fsl-font-sans;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    transform 140ms ease,
+    border-color 140ms ease,
+    background 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+
+  &:hover {
+    transform: translateY(-1px);
+  }
+
+  &:active {
+    transform: translateY(0);
+  }
+
+  &:focus-visible {
+    @include fsl-focus-ring();
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+    transform: none;
+  }
+}
+
+@mixin fsl-scrollbar($thumb: $fsl-color-violet, $track: $fsl-color-panel) {
+  scrollbar-width: thin;
+  scrollbar-color: rgba($thumb, 0.7) rgba($track, 0.9);
+
+  &::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: rgba($track, 0.85);
+    border-radius: 999px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: linear-gradient(
+      180deg,
+      rgba($fsl-color-violet, 0.85),
+      rgba($fsl-color-cyan, 0.85)
+    );
+    border-radius: 999px;
+    border: 2px solid rgba($track, 0.85);
+  }
+}
+
+@mixin fsl-gradient-text {
+  background: $fsl-gradient-brand;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* -----------------------------
+   5) THEME VARIABLES
+   ----------------------------- */
+
+:root,
+.theme-fsl {
+  --fsl-bg: #0a0b10;
+  --fsl-bg-elevated: #0f1117;
+
+  --fsl-surface: #151821;
+  --fsl-surface-2: #1b2030;
+  --fsl-surface-3: #22283a;
+
+  --fsl-border: #2b3248;
+  --fsl-border-strong: #3a4461;
+
+  --fsl-text: #e6eaf2;
+  --fsl-text-soft: #aab3c5;
+  --fsl-text-muted: #7d879d;
+  --fsl-text-faint: #5a6277;
+
+  --fsl-primary: #bd93f9;
+  --fsl-primary-strong: #9f6df2;
+  --fsl-accent: #8be9fd;
+  --fsl-accent-strong: #5ed8f7;
+  --fsl-creative: #ff79c6;
+
+  --fsl-success: #50fa7b;
+  --fsl-warning: #ffb86c;
+  --fsl-danger: #ff5555;
+
+  --fsl-shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.18);
+  --fsl-shadow-md: 0 12px 28px rgba(0, 0, 0, 0.28);
+  --fsl-shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.38);
+
+  --fsl-radius-sm: 0.5rem;
+  --fsl-radius-md: 0.75rem;
+  --fsl-radius-lg: 1rem;
+  --fsl-radius-xl: 1.25rem;
+  --fsl-radius-2xl: 1.5rem;
+}

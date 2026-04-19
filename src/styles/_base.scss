@@ -1,0 +1,109 @@
+@use './fsl-theme' as fsl;
+
+/* -----------------------------
+   6) GLOBAL BASE
+   ----------------------------- */
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top left, rgba(189, 147, 249, 0.1) 0%, transparent 30%),
+    radial-gradient(circle at top right, rgba(139, 233, 253, 0.08) 0%, transparent 28%),
+    linear-gradient(180deg, #0a0b10 0%, #0f1117 100%);
+  color: var(--fsl-text);
+  font-family: fsl.$fsl-font-sans;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  @include fsl.fsl-scrollbar();
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+::selection {
+  background: rgba(189, 147, 249, 0.3);
+  color: #ffffff;
+}
+
+a {
+  color: var(--fsl-accent);
+  text-decoration: none;
+
+  &:hover {
+    color: #b8f2ff;
+  }
+}
+
+button {
+  font: inherit;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--fsl-border);
+  margin: fsl.$fsl-space-6 0;
+}
+
+/* -----------------------------
+   7) TYPOGRAPHY
+   ----------------------------- */
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 0 0 fsl.$fsl-space-4;
+  color: var(--fsl-text);
+  line-height: 1.1;
+  letter-spacing: 0;
+}
+
+h1 {
+  font-size: clamp(2rem, 4vw, 3.5rem);
+  font-weight: 800;
+}
+
+h2 {
+  font-size: clamp(1.5rem, 3vw, 2.5rem);
+  font-weight: 750;
+}
+
+h3 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+p {
+  margin: 0 0 fsl.$fsl-space-4;
+  color: var(--fsl-text-soft);
+  line-height: 1.65;
+}
+
+code,
+pre,
+kbd,
+samp {
+  font-family: fsl.$fsl-font-mono;
+}
+
+.fsl-gradient-heading {
+  @include fsl.fsl-gradient-text;
+}
