@@ -4,7 +4,8 @@ mod domain;
 mod services;
 
 use commands::{
-    explain_opportunity, get_dashboard_summary, list_live_markets, list_opportunities,
+    explain_market_position, explain_opportunity, get_dashboard_summary,
+    list_live_markets, list_market_positions, list_opportunities,
 };
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -14,7 +15,9 @@ pub fn run() {
             get_dashboard_summary,
             list_opportunities,
             explain_opportunity,
-            list_live_markets
+            list_live_markets,
+            list_market_positions,
+            explain_market_position
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

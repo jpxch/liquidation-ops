@@ -1,6 +1,8 @@
 use crate::config::AppConfig;
 use crate::domain::{
-    DashboardSummary, MarketSnapshot, Opportunity, OpportunityExplanation, OpportunityStatus,
+    DashboardSummary, MarketPositionSnapshot, MarketSnapshot, Opportunity,
+    OpportunityExplanation, OpportunityStatus, PositionReviewExplanation,
+    PositionReviewStatus,
 };
 use crate::services::morpho::MorphoClient;
 
@@ -89,8 +91,7 @@ fn explain(opportunity: &Opportunity) -> OpportunityExplanation {
     let primary_risk = if opportunity.estimated_net_usd < 25.0 {
         "Net margin is too thin and could disappear from gas movement or stale state.".to_string()
     } else if opportunity.health_factor > 0.95 {
-        "The position is only slightly below threshold, so it may recover before execution."
-            .to_string()
+        "The position is only slightly below threshold, so it may recover before execution.".to_string()
     } else {
         "Main risk is state drift between scan time and submission time.".to_string()
     };
@@ -101,6 +102,54 @@ fn explain(opportunity: &Opportunity) -> OpportunityExplanation {
         narrative,
         primary_risk,
         operator_action: operator_action.into(),
+    }
+}
+
+fn explain_position(position: &MarketPositionSnapshot) -> PositionReviewExplanation {
+    let verdict = match position.status {
+        PositionReviewStatus::Review => "High-priority borrower review",
+        PositionReviewStatus::Watch => "Watchlist borrower",
+        PositionReviewStatus::Observed => "Observed borrower",
+    };
+
+    let narrative = format!(
+        "Borrow exposure is ${:.2}, collateral is ${:.2}, proxy LTV is {:.2}%, and market LLTV is {:.2}%. Distance to LLTV is {:.2} percentage points.",
+        position.borrow_assets_usd,
+        position.collateral_usd,
+        position.ltv_proxy * 100.0,
+        position.lltv * 100.0,
+        position.distance_to_lltv * 100.0,
+    );
+
+    let primary_risk = if position.collateral_usd <= 0.0 {
+        "Collateral USD is zero or missing in the indexed snapshot, so the proxy view is unreliable.".to_string()
+    } else if position.distance_to_lltv <= 0.0 {
+        "Proxy LTV is already at or beyond LLTV, but this still requires on-chain confirmation before acting.".to_string()
+    } else if position.distance_to_lltv <= 0.03 {
+        "This borrower is close enough to LLTV that small market moves could matter.".to_string()
+    } else {
+        "This is still only an indexed API snapshot, not the final execution truth.".to_string()
+    };
+
+    let operator_action = match position.status {
+        PositionReviewStatus::Review => {
+            "Pull on-chain market params, oracle price, and user state next. This is the right kind of row to escalate.".to_string()
+        }
+        PositionReviewStatus::Watch => {
+            "Keep this row visible and refresh it periodically. It is interesting, but not yet a top-priority escalation.".to_string()
+        }
+        PositionReviewStatus::Observed => {
+            "No action yet. Leave it in observed unless later scans move it closer to LLTV.".to_string()
+        }
+    };
+
+    PositionReviewExplanation {
+        user_address: position.user_address.clone(),
+        market_unique_key: position.market_unique_key.clone(),
+        verdict: verdict.into(),
+        narrative,
+        primary_risk,
+        operator_action,
     }
 }
 
@@ -121,7 +170,7 @@ pub async fn get_dashboard_summary() -> Result<DashboardSummary, String> {
     Ok(DashboardSummary {
         protocol: "Morpho".into(),
         chain: "Ethereum".into(),
-        scan_status: "mock scanner + live market discovery".into(),
+        scan_status: "mock scanner + market feed + borrower review".into(),
         relay_status: "not connected".into(),
         candidate_count: opportunities.len(),
         actionable_count,
@@ -163,4 +212,40 @@ pub async fn list_live_markets() -> Result<Vec<MarketSnapshot>, String> {
         .fetch_listed_markets()
         .await
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn list_market_positions(
+    market_unique_key: String,
+    market_lltv: f64,
+) -> Result<Vec<MarketPositionSnapshot>, String> {
+    let config = AppConfig::from_env();
+    let client = MorphoClient::new(&config);
+
+    client
+        .fetch_market_positions(&market_unique_key, market_lltv)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn explain_market_position(
+    market_unique_key: String,
+    market_lltv: f64,
+    user_address: String,
+) -> Result<PositionReviewExplanation, String> {
+    let config = AppConfig::from_env();
+    let client = MorphoClient::new(&config);
+
+    let positions = client
+        .fetch_market_positions(&market_unique_key, market_lltv)
+        .await
+        .map_err(|error| error.to_string())?;
+
+    let position = positions
+        .iter()
+        .find(|item| item.user_address.eq_ignore_ascii_case(&user_address))
+        .ok_or_else(|| format!("no position found for user: {user_address}"))?;
+
+    Ok(explain_position(position))
 }

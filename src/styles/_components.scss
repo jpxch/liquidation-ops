@@ -477,3 +477,18 @@
   padding: fsl.$fsl-space-6;
   color: var(--fsl-text-muted);
 }
+.market-feed-table tbody tr {
+  cursor: pointer;
+}
+
+.market-feed-table tbody tr.is-selected {
+  background: rgba(189, 147, 249, 0.12);
+}.status-pill--observed {
+  background: rgba(160, 170, 200, 0.12);
+  color: #cdd6f4;
+}
+
+.status-pill--review {
+  background: rgba(255, 121, 198, 0.14);
+  color: #ff9ed4;
+}

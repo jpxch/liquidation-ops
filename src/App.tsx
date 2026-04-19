@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  explainMarketPosition,
   explainOpportunity,
   getDashboardSummary,
   listLiveMarkets,
+  listMarketPositions,
   listOpportunities,
 } from './lib/desktop';
 import type {
   DashboardSummary,
+  MarketPositionSnapshot,
   MarketSnapshot,
   Opportunity,
   OpportunityExplanation,
+  PositionReviewExplanation,
 } from './types/opportunity';
 import { StatCard } from './components/StatCard';
 import { OpportunityTable } from './components/OpportunityTable';
 import { AIAnalystPanel } from './components/AIAnalystPanel';
 import { MarketFeedPanel } from './components/MarketFeedPanel';
+import { PositionFeedPanel } from './components/PositionFeedPanel';
+import { PositionReviewPanel } from './components/PositionReviewPanel';
 import './styles.scss';
 
 function formatUsd(value: number): string {
@@ -30,12 +36,25 @@ export default function App(): JSX.Element {
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [explanation, setExplanation] = useState<OpportunityExplanation | null>(null);
+
   const [liveMarkets, setLiveMarkets] = useState<MarketSnapshot[]>([]);
+  const [selectedMarket, setSelectedMarket] = useState<MarketSnapshot | null>(null);
+
+  const [marketPositions, setMarketPositions] = useState<MarketPositionSnapshot[]>([]);
+  const [selectedPosition, setSelectedPosition] = useState<MarketPositionSnapshot | null>(null);
+  const [positionExplanation, setPositionExplanation] = useState<PositionReviewExplanation | null>(
+    null,
+  );
+
   const [loadingDashboard, setLoadingDashboard] = useState(true);
   const [loadingExplanation, setLoadingExplanation] = useState(false);
   const [loadingMarkets, setLoadingMarkets] = useState(false);
+  const [loadingPositions, setLoadingPositions] = useState(false);
+  const [loadingPositionExplanation, setLoadingPositionExplanation] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
   const [marketError, setMarketError] = useState<string | null>(null);
+  const [positionError, setPositionError] = useState<string | null>(null);
 
   const selectedOpportunity = useMemo(
     () => opportunities.find((item) => item.id === selectedId) ?? null,
@@ -76,10 +95,55 @@ export default function App(): JSX.Element {
     try {
       const data = await listLiveMarkets();
       setLiveMarkets(data);
+
+      setSelectedMarket((current) => {
+        if (current) {
+          const stillExists = data.find((item) => item.uniqueKey === current.uniqueKey);
+          if (stillExists) {
+            return stillExists;
+          }
+        }
+
+        return data[0] ?? null;
+      });
     } catch (err) {
       setMarketError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoadingMarkets(false);
+    }
+  }, []);
+
+  const loadPositions = useCallback(async (market: MarketSnapshot | null) => {
+    if (!market) {
+      setMarketPositions([]);
+      setSelectedPosition(null);
+      return;
+    }
+
+    setLoadingPositions(true);
+    setPositionError(null);
+
+    try {
+      const data = await listMarketPositions(market.uniqueKey, market.lltv);
+      setMarketPositions(data);
+
+      setSelectedPosition((current) => {
+        if (current) {
+          const stillExists = data.find(
+            (item) => item.userAddress.toLowerCase() === current.userAddress.toLowerCase(),
+          );
+
+          if (stillExists) {
+            return stillExists;
+          }
+        }
+
+        return data[0] ?? null;
+      });
+    } catch (err) {
+      setPositionError(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setLoadingPositions(false);
     }
   }, []);
 
@@ -90,6 +154,10 @@ export default function App(): JSX.Element {
   useEffect(() => {
     void refreshAll();
   }, [refreshAll]);
+
+  useEffect(() => {
+    void loadPositions(selectedMarket);
+  }, [selectedMarket, loadPositions]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -125,6 +193,45 @@ export default function App(): JSX.Element {
       cancelled = true;
     };
   }, [selectedId]);
+
+  useEffect(() => {
+    if (!selectedPosition || !selectedMarket) {
+      setPositionExplanation(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    const run = async (): Promise<void> => {
+      setLoadingPositionExplanation(true);
+
+      try {
+        const data = await explainMarketPosition(
+          selectedMarket.uniqueKey,
+          selectedMarket.lltv,
+          selectedPosition.userAddress,
+        );
+
+        if (!cancelled) {
+          setPositionExplanation(data);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setPositionError(err instanceof Error ? err.message : 'Unknown error');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingPositionExplanation(false);
+        }
+      }
+    };
+
+    void run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedPosition, selectedMarket]);
 
   return (
     <main className="app-shell">
@@ -185,7 +292,30 @@ export default function App(): JSX.Element {
         />
       </section>
 
-      <MarketFeedPanel rows={liveMarkets} loading={loadingMarkets} error={marketError} />
+      <MarketFeedPanel
+        rows={liveMarkets}
+        loading={loadingMarkets}
+        error={marketError}
+        selectedKey={selectedMarket?.uniqueKey ?? null}
+        onSelect={setSelectedMarket}
+      />
+
+      <section className="content-grid">
+        <PositionFeedPanel
+          marketLabel={selectedMarket?.market ?? null}
+          rows={marketPositions}
+          loading={loadingPositions}
+          error={positionError}
+          selectedUserAddress={selectedPosition?.userAddress ?? null}
+          onSelect={setSelectedPosition}
+        />
+
+        <PositionReviewPanel
+          position={selectedPosition}
+          explanation={positionExplanation}
+          loading={loadingPositionExplanation}
+        />
+      </section>
     </main>
   );
 }

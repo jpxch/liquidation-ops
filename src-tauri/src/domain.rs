@@ -61,4 +61,43 @@ pub struct MarketSnapshot {
     pub supply_assets_usd: f64,
     pub liquidity_assets_usd: f64,
     pub utilization: f64,
+    pub lltv: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PositionReviewStatus {
+    Observed,
+    Watch,
+    Review,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketPositionSnapshot {
+    pub user_address: String,
+    pub market_unique_key: String,
+    pub market_label: String,
+    pub supply_assets: f64,
+    pub supply_assets_usd: f64,
+    pub borrow_assets: f64,
+    pub borrow_assets_usd: f64,
+    pub collateral: f64,
+    pub collateral_usd: f64,
+    pub lltv: f64,
+    pub ltv_proxy: f64,
+    pub distance_to_lltv: f64,
+    pub status: PositionReviewStatus,
+    pub status_reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionReviewExplanation {
+    pub user_address: String,
+    pub market_unique_key: String,
+    pub verdict: String,
+    pub narrative: String,
+    pub primary_risk: String,
+    pub operator_action: String,
 }

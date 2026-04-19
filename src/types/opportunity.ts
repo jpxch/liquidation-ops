@@ -1,4 +1,5 @@
-export type OpportunityStatus = 'watch' | 'actionable' | 'risky';
+export type OpportunityStatus = "watch" | "actionable" | "risky";
+export type PositionReviewStatus = "observed" | "watch" | "review";
 
 export interface Opportunity {
   id: string;
@@ -45,4 +46,31 @@ export interface MarketSnapshot {
   supplyAssetsUsd: number;
   liquidityAssetsUsd: number;
   utilization: number;
+  lltv: number;
+}
+
+export interface MarketPositionSnapshot {
+  userAddress: string;
+  marketUniqueKey: string;
+  marketLabel: string;
+  supplyAssets: number;
+  supplyAssetsUsd: number;
+  borrowAssets: number;
+  borrowAssetsUsd: number;
+  collateral: number;
+  collateralUsd: number;
+  lltv: number;
+  ltvProxy: number;
+  distanceToLltv: number;
+  status: PositionReviewStatus;
+  statusReason: string;
+}
+
+export interface PositionReviewExplanation {
+  userAddress: string;
+  marketUniqueKey: string;
+  verdict: string;
+  narrative: string;
+  primaryRisk: string;
+  operatorAction: string;
 }

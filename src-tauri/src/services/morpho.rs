@@ -1,5 +1,7 @@
 use crate::config::AppConfig;
-use crate::domain::MarketSnapshot;
+use crate::domain::{
+    MarketPositionSnapshot, MarketSnapshot, PositionReviewStatus,
+};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,6 +17,7 @@ query GetMarkets($first: Int!, $chainIds: [Int!]) {
   ) {
     items {
       uniqueKey
+      lltv
       loanAsset {
         symbol
       }
@@ -26,6 +29,38 @@ query GetMarkets($first: Int!, $chainIds: [Int!]) {
         supplyAssetsUsd
         liquidityAssetsUsd
         utilization
+      }
+    }
+  }
+}
+"#;
+
+const GET_MARKET_POSITIONS_QUERY: &str = r#"
+query GetMarketPositions($first: Int!, $marketKeys: [String!]) {
+  marketPositions(
+    first: $first
+    orderBy: SupplyShares
+    orderDirection: Desc
+    where: { marketUniqueKey_in: $marketKeys }
+  ) {
+    items {
+      supplyAssets
+      supplyAssetsUsd
+      borrowAssets
+      borrowAssetsUsd
+      collateral
+      collateralUsd
+      market {
+        uniqueKey
+        loanAsset {
+          symbol
+        }
+        collateralAsset {
+          symbol
+        }
+      }
+      user {
+        address
       }
     }
   }
@@ -111,10 +146,154 @@ impl MorphoClient {
                 supply_assets_usd: parse_number(&item.state.supply_assets_usd),
                 liquidity_assets_usd: parse_number(&item.state.liquidity_assets_usd),
                 utilization: parse_number(&item.state.utilization),
+                lltv: parse_number(&item.lltv),
             })
             .collect();
 
         Ok(snapshots)
+    }
+
+    pub async fn fetch_market_positions(
+        &self,
+        market_unique_key: &str,
+        market_lltv: f64,
+    ) -> Result<Vec<MarketPositionSnapshot>, MorphoError> {
+        let payload = GraphQlRequest {
+            query: GET_MARKET_POSITIONS_QUERY,
+            variables: GetMarketPositionsVariables {
+                first: 250,
+                market_keys: vec![market_unique_key.to_string()],
+            },
+        };
+
+        let response = self
+            .http
+            .post(&self.endpoint)
+            .json(&payload)
+            .send()
+            .await?
+            .error_for_status()?;
+
+        let envelope: GraphQlEnvelope<GetMarketPositionsData> = response.json().await?;
+
+        if let Some(errors) = envelope.errors {
+            let joined = errors
+                .into_iter()
+                .map(|item| item.message)
+                .collect::<Vec<_>>()
+                .join(" | ");
+
+            return Err(MorphoError::GraphQl(joined));
+        }
+
+        let data = envelope
+            .data
+            .ok_or_else(|| MorphoError::InvalidResponse("missing data field".to_string()))?;
+
+        let mut rows: Vec<MarketPositionSnapshot> = data
+            .market_positions
+            .items
+            .into_iter()
+            .map(|item| {
+                let supply_assets_usd = parse_number(&item.supply_assets_usd);
+                let borrow_assets_usd = parse_number(&item.borrow_assets_usd);
+                let collateral_usd = parse_number(&item.collateral_usd);
+
+                let ltv_proxy = if collateral_usd > 0.0 {
+                    borrow_assets_usd / collateral_usd
+                } else {
+                    0.0
+                };
+
+                let distance_to_lltv = market_lltv - ltv_proxy;
+
+                let (status, status_reason) = classify_position(
+                    borrow_assets_usd,
+                    collateral_usd,
+                    ltv_proxy,
+                    market_lltv,
+                );
+
+                MarketPositionSnapshot {
+                    user_address: item.user.address,
+                    market_unique_key: item.market.unique_key.clone(),
+                    market_label: format!(
+                        "{} / {}",
+                        item.market.collateral_asset.symbol, item.market.loan_asset.symbol
+                    ),
+                    supply_assets: parse_number(&item.supply_assets),
+                    supply_assets_usd,
+                    borrow_assets: parse_number(&item.borrow_assets),
+                    borrow_assets_usd,
+                    collateral: parse_number(&item.collateral),
+                    collateral_usd,
+                    lltv: market_lltv,
+                    ltv_proxy,
+                    distance_to_lltv,
+                    status,
+                    status_reason,
+                }
+            })
+            .filter(|row| row.borrow_assets_usd > 0.0)
+            .collect();
+
+        rows.sort_by(|a, b| {
+            b.ltv_proxy
+                .partial_cmp(&a.ltv_proxy)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    b.borrow_assets_usd
+                        .partial_cmp(&a.borrow_assets_usd)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+        });
+
+        Ok(rows)
+    }
+}
+
+fn classify_position(
+    borrow_assets_usd: f64,
+    collateral_usd: f64,
+    ltv_proxy: f64,
+    market_lltv: f64,
+) -> (PositionReviewStatus, String) {
+    if borrow_assets_usd <= 0.0 {
+        return (
+            PositionReviewStatus::Observed,
+            "No borrow exposure is present in the indexed snapshot.".to_string(),
+        );
+    }
+
+    if collateral_usd <= 0.0 {
+        return (
+            PositionReviewStatus::Review,
+            "Borrow exposure exists but collateral USD is missing or zero. Inspect this directly on-chain.".to_string(),
+        );
+    }
+
+    let gap = market_lltv - ltv_proxy;
+
+    if ltv_proxy >= market_lltv {
+        (
+            PositionReviewStatus::Review,
+            "Proxy LTV is at or above LLTV. Treat this as a top-priority manual review candidate.".to_string(),
+        )
+    } else if gap <= 0.03 {
+        (
+            PositionReviewStatus::Review,
+            "Proxy LTV is within 3 points of LLTV and is close enough to deserve immediate review.".to_string(),
+        )
+    } else if gap <= 0.08 {
+        (
+            PositionReviewStatus::Watch,
+            "Proxy LTV is within 8 points of LLTV. Keep it on the watch board.".to_string(),
+        )
+    } else {
+        (
+            PositionReviewStatus::Observed,
+            "Borrow exposure exists, but the proxy LTV still has a wider buffer to LLTV.".to_string(),
+        )
     }
 }
 
@@ -130,6 +309,13 @@ struct GraphQlRequest<'a, T> {
 struct GetMarketsVariables {
     first: i32,
     chain_ids: Vec<i32>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GetMarketPositionsVariables {
+    first: i32,
+    market_keys: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -157,9 +343,47 @@ struct MarketsConnection {
 #[serde(rename_all = "camelCase")]
 struct MarketItem {
     unique_key: String,
+    lltv: Value,
     loan_asset: AssetRef,
     collateral_asset: AssetRef,
     state: MarketState,
+}
+
+#[derive(Debug, Deserialize)]
+struct GetMarketPositionsData {
+    #[serde(rename = "marketPositions")]
+    market_positions: MarketPositionsConnection,
+}
+
+#[derive(Debug, Deserialize)]
+struct MarketPositionsConnection {
+    items: Vec<MarketPositionItem>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MarketPositionItem {
+    supply_assets: Value,
+    supply_assets_usd: Value,
+    borrow_assets: Value,
+    borrow_assets_usd: Value,
+    collateral: Value,
+    collateral_usd: Value,
+    market: MarketRef,
+    user: UserRef,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MarketRef {
+    unique_key: String,
+    loan_asset: AssetRef,
+    collateral_asset: AssetRef,
+}
+
+#[derive(Debug, Deserialize)]
+struct UserRef {
+    address: String,
 }
 
 #[derive(Debug, Deserialize)]
