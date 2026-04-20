@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactElement } from 'react';
 import {
+  confirmMorphoPosition,
   explainMarketPosition,
   explainOpportunity,
   getDashboardSummary,
@@ -11,6 +13,7 @@ import type {
   DashboardSummary,
   MarketPositionSnapshot,
   MarketSnapshot,
+  MorphoPositionConfirmation,
   Opportunity,
   OpportunityExplanation,
   PositionReviewExplanation,
@@ -21,6 +24,7 @@ import { AIAnalystPanel } from './components/AIAnalystPanel';
 import { MarketFeedPanel } from './components/MarketFeedPanel';
 import { PositionFeedPanel } from './components/PositionFeedPanel';
 import { PositionReviewPanel } from './components/PositionReviewPanel';
+import { AiInsightsPanel } from './components/AiInsightsPanel';
 import './styles.scss';
 
 function formatUsd(value: number): string {
@@ -31,7 +35,13 @@ function formatUsd(value: number): string {
   }).format(value);
 }
 
-export default function App(): JSX.Element {
+function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  return 'Unknown error';
+}
+
+export default function App(): ReactElement {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -45,16 +55,20 @@ export default function App(): JSX.Element {
   const [positionExplanation, setPositionExplanation] = useState<PositionReviewExplanation | null>(
     null,
   );
+  const [positionConfirmation, setPositionConfirmation] =
+    useState<MorphoPositionConfirmation | null>(null);
 
   const [loadingDashboard, setLoadingDashboard] = useState(true);
   const [loadingExplanation, setLoadingExplanation] = useState(false);
   const [loadingMarkets, setLoadingMarkets] = useState(false);
   const [loadingPositions, setLoadingPositions] = useState(false);
   const [loadingPositionExplanation, setLoadingPositionExplanation] = useState(false);
+  const [loadingPositionConfirmation, setLoadingPositionConfirmation] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [marketError, setMarketError] = useState<string | null>(null);
   const [positionError, setPositionError] = useState<string | null>(null);
+  const [confirmationError, setConfirmationError] = useState<string | null>(null);
 
   const selectedOpportunity = useMemo(
     () => opportunities.find((item) => item.id === selectedId) ?? null,
@@ -82,7 +96,7 @@ export default function App(): JSX.Element {
         return opportunityData[0]?.id ?? null;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      setError(errorMessage(err));
     } finally {
       setLoadingDashboard(false);
     }
@@ -107,7 +121,7 @@ export default function App(): JSX.Element {
         return data[0] ?? null;
       });
     } catch (err) {
-      setMarketError(err instanceof Error ? err.message : 'Unknown error');
+      setMarketError(errorMessage(err));
     } finally {
       setLoadingMarkets(false);
     }
@@ -141,7 +155,7 @@ export default function App(): JSX.Element {
         return data[0] ?? null;
       });
     } catch (err) {
-      setPositionError(err instanceof Error ? err.message : 'Unknown error');
+      setPositionError(errorMessage(err));
     } finally {
       setLoadingPositions(false);
     }
@@ -178,7 +192,7 @@ export default function App(): JSX.Element {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Unknown error');
+          setError(errorMessage(err));
         }
       } finally {
         if (!cancelled) {
@@ -197,6 +211,9 @@ export default function App(): JSX.Element {
   useEffect(() => {
     if (!selectedPosition || !selectedMarket) {
       setPositionExplanation(null);
+      setPositionConfirmation(null);
+      setConfirmationError(null);
+      setLoadingPositionConfirmation(false);
       return;
     }
 
@@ -206,26 +223,44 @@ export default function App(): JSX.Element {
       setLoadingPositionExplanation(true);
 
       try {
-        const data = await explainMarketPosition(
-          selectedMarket.uniqueKey,
-          selectedMarket.lltv,
-          selectedPosition.userAddress,
-        );
+        const [explanationData, confirmationResult] = await Promise.allSettled([
+          explainMarketPosition(
+            selectedMarket.uniqueKey,
+            selectedMarket.lltv,
+            selectedPosition.userAddress,
+          ),
+          confirmMorphoPosition(selectedMarket.uniqueKey, selectedPosition.userAddress),
+        ]);
 
         if (!cancelled) {
-          setPositionExplanation(data);
+          if (explanationData.status === 'fulfilled') {
+            setPositionExplanation(explanationData.value);
+          } else {
+            setPositionError(errorMessage(explanationData.reason));
+          }
+
+          if (confirmationResult.status === 'fulfilled') {
+            setPositionConfirmation(confirmationResult.value);
+            setConfirmationError(null);
+          } else {
+            setPositionConfirmation(null);
+            setConfirmationError(errorMessage(confirmationResult.reason));
+          }
         }
       } catch (err) {
         if (!cancelled) {
-          setPositionError(err instanceof Error ? err.message : 'Unknown error');
+          setPositionError(errorMessage(err));
         }
       } finally {
         if (!cancelled) {
           setLoadingPositionExplanation(false);
+          setLoadingPositionConfirmation(false);
         }
       }
     };
 
+    setConfirmationError(null);
+    setLoadingPositionConfirmation(true);
     void run();
 
     return () => {
@@ -314,8 +349,13 @@ export default function App(): JSX.Element {
           position={selectedPosition}
           explanation={positionExplanation}
           loading={loadingPositionExplanation}
+          confirmation={positionConfirmation}
+          confirmationLoading={loadingPositionConfirmation}
+          confirmationError={confirmationError}
         />
       </section>
+
+      <AiInsightsPanel selectedMarket={selectedMarket} />
     </main>
   );
 }

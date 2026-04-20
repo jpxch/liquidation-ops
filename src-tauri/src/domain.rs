@@ -101,3 +101,165 @@ pub struct PositionReviewExplanation {
     pub primary_risk: String,
     pub operator_action: String,
 }
+
+// ── On-chain confirmation types ─────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenInfo {
+    pub address: String,
+    pub symbol: Option<String>,
+    pub decimals: Option<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnchainMarketParams {
+    pub loan_token: String,
+    pub collateral_token: String,
+    pub oracle: String,
+    pub irm: String,
+    pub lltv_raw: String,
+    pub lltv: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnchainMarketState {
+    pub total_supply_assets_raw: String,
+    pub total_supply_shares_raw: String,
+    pub total_borrow_assets_raw: String,
+    pub total_borrow_shares_raw: String,
+    pub expected_total_borrow_assets_raw: String,
+    pub last_update: u64,
+    pub fee_raw: String,
+    pub borrow_rate_raw: Option<String>,
+    pub elapsed_seconds: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BorrowerDebtState {
+    pub borrow_shares_raw: String,
+    pub borrow_assets_raw: String,
+    pub borrow_assets: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BorrowerCollateralState {
+    pub collateral_assets_raw: String,
+    pub collateral_assets: Option<f64>,
+    pub collateral_value_loan_assets_raw: String,
+    pub collateral_value_loan_assets: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OraclePriceInput {
+    pub oracle: String,
+    pub price_raw: String,
+    pub price_scale_raw: String,
+    pub collateral_unit_price_in_loan_token: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiquidationEstimate {
+    pub liquidation_incentive_factor: f64,
+    pub liquidation_incentive_factor_raw: String,
+    pub repay_shares_raw: String,
+    pub repay_assets_raw: String,
+    pub repay_assets: Option<f64>,
+    pub seize_collateral_assets_raw: String,
+    pub seize_collateral_assets: Option<f64>,
+    pub seize_value_loan_assets_raw: String,
+    pub seize_value_loan_assets: Option<f64>,
+    pub gross_profit_loan_assets_raw: String,
+    pub gross_profit_loan_assets: Option<f64>,
+    pub capped_by_collateral: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MorphoPositionConfirmation {
+    pub market_unique_key: String,
+    pub borrower: String,
+    pub morpho: String,
+    pub block_number: u64,
+    pub block_timestamp: u64,
+    pub loan_asset: TokenInfo,
+    pub collateral_asset: TokenInfo,
+    pub market_params: OnchainMarketParams,
+    pub market_state: OnchainMarketState,
+    pub debt_state: BorrowerDebtState,
+    pub collateral_state: BorrowerCollateralState,
+    pub oracle_price_input: OraclePriceInput,
+    pub exact_ltv: Option<f64>,
+    pub exact_lltv: f64,
+    pub liquidatable: bool,
+    pub liquidation_live_this_block: bool,
+    pub preliminary_seize_profit: LiquidationEstimate,
+    pub operator_line: String,
+}
+
+// ── AI analysis types ────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiRankedPosition {
+    pub user_address: String,
+    /// 1 = highest priority.
+    pub rank: u32,
+    pub reason: String,
+    pub suggested_action: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiPositionRanking {
+    pub rows: Vec<AiRankedPosition>,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiEscalationItem {
+    pub user_address: String,
+    /// "critical" | "high" | "medium"
+    pub urgency: String,
+    pub reason: String,
+    pub action: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiEscalationReport {
+    pub escalate: Vec<AiEscalationItem>,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiAnomaly {
+    pub user_address: String,
+    pub description: String,
+    /// "critical" | "high" | "medium" | "low"
+    pub severity: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiAnomalyReport {
+    pub anomalies: Vec<AiAnomaly>,
+    pub overall_assessment: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiPostmortem {
+    pub what_happened: String,
+    pub likely_cause: String,
+    pub mitigation: String,
+    pub retry_recommendation: String,
+}

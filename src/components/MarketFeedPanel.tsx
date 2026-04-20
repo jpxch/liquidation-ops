@@ -1,4 +1,5 @@
-import type { MarketSnapshot } from "../types/opportunity";
+import type { ReactElement } from 'react';
+import type { MarketSnapshot } from '../types/opportunity';
 
 type MarketFeedPanelProps = {
   rows: MarketSnapshot[];
@@ -9,9 +10,9 @@ type MarketFeedPanelProps = {
 };
 
 function formatUsd(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
     maximumFractionDigits: 0,
   }).format(value);
 }
@@ -26,7 +27,7 @@ export function MarketFeedPanel({
   error,
   selectedKey,
   onSelect,
-}: MarketFeedPanelProps): JSX.Element {
+}: MarketFeedPanelProps): ReactElement {
   return (
     <section className="panel market-feed-panel">
       <div className="panel__header">
@@ -60,7 +61,7 @@ export function MarketFeedPanel({
                 return (
                   <tr
                     key={row.uniqueKey}
-                    className={selected ? "is-selected" : undefined}
+                    className={selected ? 'is-selected' : undefined}
                     onClick={() => onSelect(row)}
                   >
                     <td>

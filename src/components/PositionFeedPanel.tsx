@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import type { ReactElement } from 'react';
 import type { MarketPositionSnapshot } from '../types/opportunity';
 
 type PositionFeedPanelProps = {
@@ -21,22 +23,16 @@ function formatPercent(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
 }
 
-function formatGap(value: number): string {
-  const sign = value < 0 ? '' : '+';
-  return `${sign}${(value * 100).toFixed(1)} pts`;
+function gapClass(d: number): string {
+  if (d <= 0) return 'gap-cell gap-cell--critical';
+  if (d <= 0.03) return 'gap-cell gap-cell--high';
+  if (d <= 0.08) return 'gap-cell gap-cell--mid';
+  return 'gap-cell';
 }
 
-function formatStatus(status: MarketPositionSnapshot['status']): string {
-  switch (status) {
-    case 'review':
-      return 'Review';
-    case 'watch':
-      return 'Watch';
-    case 'observed':
-      return 'Observed';
-    default:
-      return status;
-  }
+function formatGap(value: number): string {
+  if (value <= 0) return (value * 100).toFixed(1) + ' pts';
+  return '+' + (value * 100).toFixed(1) + ' pts';
 }
 
 export function PositionFeedPanel({
@@ -46,66 +42,83 @@ export function PositionFeedPanel({
   error,
   selectedUserAddress,
   onSelect,
-}: PositionFeedPanelProps): JSX.Element {
+}: PositionFeedPanelProps): ReactElement {
+  const [showAll, setShowAll] = useState(false);
+
+  const hotRows = rows.filter((r) => r.status === 'review' || r.status === 'watch');
+  const visibleRows = showAll ? rows : hotRows;
+
   return (
     <section className="panel">
       <div className="panel__header">
         <div>
-          <h2>Borrower Review Board</h2>
+          <h2>Borrower Board</h2>
           <p>
             {marketLabel
-              ? `Borrower-style positions for ${marketLabel}, ranked by proxy risk.`
-              : 'Select a market to inspect borrower positions.'}
+              ? marketLabel + ' — sorted by proximity to LLTV'
+              : 'Select a market above.'}
           </p>
         </div>
+        {rows.length > 0 && (
+          <button className="filter-toggle" onClick={() => setShowAll((v) => !v)}>
+            {showAll ? 'Showing all ' + rows.length : 'Review/Watch only (' + hotRows.length + ')'}
+          </button>
+        )}
       </div>
 
       {loading ? (
         <div className="empty-state">Loading borrower positions…</div>
       ) : error ? (
         <div className="empty-state">{error}</div>
-      ) : rows.length === 0 ? (
+      ) : visibleRows.length === 0 ? (
         <div className="empty-state">
-          No borrower positions were found in the sampled indexed results.
+          {rows.length > 0
+            ? 'No review or watch positions. Toggle to see all observed rows.'
+            : 'No borrower positions found for this market.'}
         </div>
       ) : (
         <div className="table-wrap">
           <table className="market-feed-table">
             <thead>
               <tr>
-                <th>User</th>
-                <th>Borrow USD</th>
-                <th>Collateral USD</th>
-                <th>LTV Proxy</th>
+                <th>Borrower</th>
+                <th>Borrow</th>
+                <th>Collateral</th>
+                <th>LTV</th>
                 <th>LLTV</th>
                 <th>Gap</th>
                 <th>Status</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {visibleRows.map((row) => {
                 const selected =
                   row.userAddress.toLowerCase() === (selectedUserAddress ?? '').toLowerCase();
+                const noCollateral = row.collateralUsd <= 0;
+                const rowClass = [selected ? 'is-selected' : '', noCollateral ? 'row-warn' : '']
+                  .filter(Boolean)
+                  .join(' ');
 
                 return (
                   <tr
-                    key={`${row.marketUniqueKey}:${row.userAddress}`}
-                    className={selected ? 'is-selected' : undefined}
+                    key={row.marketUniqueKey + ':' + row.userAddress}
+                    className={rowClass || undefined}
                     onClick={() => onSelect(row)}
                   >
                     <td>
-                      <div className="table-primary">{row.userAddress}</div>
-                      <div className="table-secondary">{row.statusReason}</div>
+                      <div className="table-primary addr">{row.userAddress}</div>
                     </td>
                     <td>{formatUsd(row.borrowAssetsUsd)}</td>
-                    <td>{formatUsd(row.collateralUsd)}</td>
+                    <td className={noCollateral ? 'cell-warn' : ''}>
+                      {noCollateral ? '—' : formatUsd(row.collateralUsd)}
+                    </td>
                     <td>{formatPercent(row.ltvProxy)}</td>
                     <td>{formatPercent(row.lltv)}</td>
-                    <td>{formatGap(row.distanceToLltv)}</td>
+                    <td className={gapClass(row.distanceToLltv)}>
+                      {formatGap(row.distanceToLltv)}
+                    </td>
                     <td>
-                      <span className={`status-pill status-pill--${row.status}`}>
-                        {formatStatus(row.status)}
-                      </span>
+                      <span className={'status-pill status-pill--' + row.status}>{row.status}</span>
                     </td>
                   </tr>
                 );

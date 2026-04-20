@@ -1,7 +1,5 @@
 use crate::config::AppConfig;
-use crate::domain::{
-    MarketPositionSnapshot, MarketSnapshot, PositionReviewStatus,
-};
+use crate::domain::{MarketPositionSnapshot, MarketSnapshot, PositionReviewStatus};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -130,25 +128,34 @@ impl MorphoClient {
             .data
             .ok_or_else(|| MorphoError::InvalidResponse("missing data field".to_string()))?;
 
-        let snapshots = data
+        let mut snapshots: Vec<MarketSnapshot> = data
             .markets
             .items
             .into_iter()
-            .map(|item| MarketSnapshot {
-                unique_key: item.unique_key,
-                market: format!(
-                    "{} / {}",
-                    item.collateral_asset.symbol, item.loan_asset.symbol
-                ),
-                loan_asset_symbol: item.loan_asset.symbol,
-                collateral_asset_symbol: item.collateral_asset.symbol,
-                borrow_assets_usd: parse_number(&item.state.borrow_assets_usd),
-                supply_assets_usd: parse_number(&item.state.supply_assets_usd),
-                liquidity_assets_usd: parse_number(&item.state.liquidity_assets_usd),
-                utilization: parse_number(&item.state.utilization),
-                lltv: parse_number(&item.lltv),
+            .filter_map(|item| {
+                let collateral_asset = item.collateral_asset?;
+
+                Some(MarketSnapshot {
+                    unique_key: item.unique_key,
+                    market: format!("{} / {}", collateral_asset.symbol, item.loan_asset.symbol),
+                    loan_asset_symbol: item.loan_asset.symbol,
+                    collateral_asset_symbol: collateral_asset.symbol,
+                    borrow_assets_usd: parse_number(&item.state.borrow_assets_usd),
+                    supply_assets_usd: parse_number(&item.state.supply_assets_usd),
+                    liquidity_assets_usd: parse_number(&item.state.liquidity_assets_usd),
+                    utilization: parse_number(&item.state.utilization),
+                    lltv: parse_number(&item.lltv),
+                })
             })
             .collect();
+
+        // Surface highest-utilisation markets first — those are the ones closest
+        // to exhausting liquidity and therefore most likely to have at-risk borrowers.
+        snapshots.sort_by(|a, b| {
+            b.utilization
+                .partial_cmp(&a.utilization)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         Ok(snapshots)
     }
@@ -194,7 +201,8 @@ impl MorphoClient {
             .market_positions
             .items
             .into_iter()
-            .map(|item| {
+            .filter_map(|item| {
+                let collateral_asset = item.market.collateral_asset?;
                 let supply_assets_usd = parse_number(&item.supply_assets_usd);
                 let borrow_assets_usd = parse_number(&item.borrow_assets_usd);
                 let collateral_usd = parse_number(&item.collateral_usd);
@@ -207,19 +215,15 @@ impl MorphoClient {
 
                 let distance_to_lltv = market_lltv - ltv_proxy;
 
-                let (status, status_reason) = classify_position(
-                    borrow_assets_usd,
-                    collateral_usd,
-                    ltv_proxy,
-                    market_lltv,
-                );
+                let (status, status_reason) =
+                    classify_position(borrow_assets_usd, collateral_usd, ltv_proxy, market_lltv);
 
-                MarketPositionSnapshot {
+                Some(MarketPositionSnapshot {
                     user_address: item.user.address,
                     market_unique_key: item.market.unique_key.clone(),
                     market_label: format!(
                         "{} / {}",
-                        item.market.collateral_asset.symbol, item.market.loan_asset.symbol
+                        collateral_asset.symbol, item.market.loan_asset.symbol
                     ),
                     supply_assets: parse_number(&item.supply_assets),
                     supply_assets_usd,
@@ -232,7 +236,7 @@ impl MorphoClient {
                     distance_to_lltv,
                     status,
                     status_reason,
-                }
+                })
             })
             .filter(|row| row.borrow_assets_usd > 0.0)
             .collect();
@@ -277,12 +281,14 @@ fn classify_position(
     if ltv_proxy >= market_lltv {
         (
             PositionReviewStatus::Review,
-            "Proxy LTV is at or above LLTV. Treat this as a top-priority manual review candidate.".to_string(),
+            "Proxy LTV is at or above LLTV. Treat this as a top-priority manual review candidate."
+                .to_string(),
         )
     } else if gap <= 0.03 {
         (
             PositionReviewStatus::Review,
-            "Proxy LTV is within 3 points of LLTV and is close enough to deserve immediate review.".to_string(),
+            "Proxy LTV is within 3 points of LLTV and is close enough to deserve immediate review."
+                .to_string(),
         )
     } else if gap <= 0.08 {
         (
@@ -292,7 +298,8 @@ fn classify_position(
     } else {
         (
             PositionReviewStatus::Observed,
-            "Borrow exposure exists, but the proxy LTV still has a wider buffer to LLTV.".to_string(),
+            "Borrow exposure exists, but the proxy LTV still has a wider buffer to LLTV."
+                .to_string(),
         )
     }
 }
@@ -345,7 +352,7 @@ struct MarketItem {
     unique_key: String,
     lltv: Value,
     loan_asset: AssetRef,
-    collateral_asset: AssetRef,
+    collateral_asset: Option<AssetRef>,
     state: MarketState,
 }
 
@@ -378,7 +385,7 @@ struct MarketPositionItem {
 struct MarketRef {
     unique_key: String,
     loan_asset: AssetRef,
-    collateral_asset: AssetRef,
+    collateral_asset: Option<AssetRef>,
 }
 
 #[derive(Debug, Deserialize)]
