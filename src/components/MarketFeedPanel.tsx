@@ -1,5 +1,7 @@
+import { useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { MarketSnapshot } from '../types/opportunity';
+import { isPhase4CompatibleMarket } from '../lib/phase4';
 
 type MarketFeedPanelProps = {
   rows: MarketSnapshot[];
@@ -28,19 +30,40 @@ export function MarketFeedPanel({
   selectedKey,
   onSelect,
 }: MarketFeedPanelProps): ReactElement {
+  const [showAll, setShowAll] = useState(false);
+  const compatibleRows = useMemo(() => rows.filter(isPhase4CompatibleMarket), [rows]);
+  const visibleRows = showAll ? rows : compatibleRows;
+
   return (
     <section className="panel market-feed-panel">
       <div className="panel__header">
         <div>
           <h2>Live Morpho Market Feed</h2>
-          <p>Real discovery data from the Morpho API.</p>
+          <p>
+            {showAll
+              ? 'Real discovery data from the Morpho API.'
+              : 'Phase 4-compatible markets only: supported collateral into WETH.'}
+          </p>
         </div>
+        {rows.length > 0 ? (
+          <button className="filter-toggle" onClick={() => setShowAll((value) => !value)}>
+            {showAll
+              ? `Showing all ${rows.length}`
+              : `Phase 4 only (${compatibleRows.length}/${rows.length})`}
+          </button>
+        ) : null}
       </div>
 
       {loading ? (
         <div className="empty-state">Loading markets…</div>
       ) : error ? (
         <div className="empty-state">{error}</div>
+      ) : visibleRows.length === 0 ? (
+        <div className="empty-state">
+          {rows.length > 0
+            ? 'No Phase 4-compatible markets were found in the current feed.'
+            : 'No markets found.'}
+        </div>
       ) : (
         <div className="table-wrap">
           <table className="market-feed-table">
@@ -55,7 +78,7 @@ export function MarketFeedPanel({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {visibleRows.map((row) => {
                 const selected = row.uniqueKey === selectedKey;
 
                 return (

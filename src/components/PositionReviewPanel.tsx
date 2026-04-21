@@ -1,17 +1,28 @@
 import type { ReactElement } from 'react';
 import type {
+  AssistantStatus,
   MarketPositionSnapshot,
   MorphoPositionConfirmation,
+  PrivateExecutionAttempt,
   PositionReviewExplanation,
 } from '../types/opportunity';
+import { describePhase4Route, isPhase4CompatibleConfirmation } from '../lib/phase4';
 
 type PositionReviewPanelProps = {
+  assistantStatus: AssistantStatus | null;
   position: MarketPositionSnapshot | null;
   explanation: PositionReviewExplanation | null;
+  explanationSource: 'live' | 'fallback' | null;
+  explanationNote: string | null;
   loading: boolean;
   confirmation: MorphoPositionConfirmation | null;
   confirmationLoading: boolean;
   confirmationError: string | null;
+  privateExecution: PrivateExecutionAttempt | null;
+  privateExecutionLoading: boolean;
+  privateExecutionError: string | null;
+  onSubmitPrivateExecution: () => void;
+  onRetryPrivateExecution: () => void;
 };
 
 function formatUsd(value: number): string {
@@ -44,15 +55,28 @@ function formatGap(value: number): string {
 }
 
 export function PositionReviewPanel({
+  assistantStatus,
   position,
   explanation,
+  explanationSource,
+  explanationNote,
   loading,
   confirmation,
   confirmationLoading,
   confirmationError,
+  privateExecution,
+  privateExecutionLoading,
+  privateExecutionError,
+  onSubmitPrivateExecution,
+  onRetryPrivateExecution,
 }: PositionReviewPanelProps): ReactElement {
   const loanSymbol = confirmation?.loanAsset.symbol ?? null;
   const collateralSymbol = confirmation?.collateralAsset.symbol ?? null;
+  const routeSupported = isPhase4CompatibleConfirmation(confirmation);
+  const privateExecutionReady = routeSupported && (confirmation?.liquidationLiveThisBlock ?? false);
+  const canRetry =
+    privateExecution !== null &&
+    ['simulationFailed', 'expired', 'reverted'].includes(privateExecution.status);
 
   return (
     <aside className="panel ai-panel">
@@ -113,6 +137,20 @@ export function PositionReviewPanel({
             ) : confirmation ? (
               <>
                 <p className="operator-line">{confirmation.operatorLine}</p>
+                <p className="candidate-search-banner__meta">
+                  Route: {describePhase4Route({
+                    uniqueKey: confirmation.marketUniqueKey,
+                    market: `${collateralSymbol ?? 'Collateral'} / ${loanSymbol ?? 'Debt'}`,
+                    loanAssetSymbol: loanSymbol ?? '',
+                    collateralAssetSymbol: collateralSymbol ?? '',
+                    borrowAssetsUsd: 0,
+                    supplyAssetsUsd: 0,
+                    liquidityAssetsUsd: 0,
+                    utilization: 0,
+                    lltv: confirmation.exactLltv,
+                  })}
+                  {routeSupported ? ' (supported)' : ' (unsupported for Phase 4 executor)'}
+                </p>
 
                 <div className="detail-grid detail-grid--compact">
                   <div className="detail-card">
@@ -174,6 +212,65 @@ export function PositionReviewPanel({
             )}
           </section>
 
+          <section className="analysis-block private-execution-block">
+            <div className="analysis-block__header">
+              <h3>Private Submission</h3>
+              <div className="private-execution-actions">
+                <button
+                  className="filter-toggle"
+                  onClick={onSubmitPrivateExecution}
+                  disabled={!privateExecutionReady || privateExecutionLoading}
+                >
+                {privateExecutionLoading ? 'Submitting…' : 'Submit Privately'}
+                </button>
+                <button
+                  className="filter-toggle"
+                  onClick={onRetryPrivateExecution}
+                  disabled={!canRetry || privateExecutionLoading}
+                >
+                  {privateExecutionLoading ? 'Retrying…' : 'Retry'}
+                </button>
+              </div>
+            </div>
+
+            {privateExecutionError ? (
+              <p className="muted-warning">{privateExecutionError}</p>
+            ) : privateExecution ? (
+              <>
+                <p>{privateExecution.summary}</p>
+
+                <div className="raw-chain-grid private-execution-grid">
+                  <span>Attempt</span>
+                  <strong>{privateExecution.attemptNumber}</strong>
+                  <span>Status</span>
+                  <strong>{privateExecution.status}</strong>
+                  <span>Route</span>
+                  <strong>{privateExecution.route}</strong>
+                  <span>Relay</span>
+                  <strong>{privateExecution.relay}</strong>
+                  <span>Retry Of</span>
+                  <strong>{privateExecution.retryOfTxHash ?? '—'}</strong>
+                  <span>Executor</span>
+                  <strong>{privateExecution.executor}</strong>
+                  <span>Tx Hash</span>
+                  <strong>{privateExecution.txHash ?? 'not submitted'}</strong>
+                  <span>Current Block</span>
+                  <strong>{privateExecution.currentBlockNumber}</strong>
+                  <span>Expiry</span>
+                  <strong>{privateExecution.maxBlockNumber ?? 'n/a'}</strong>
+                </div>
+              </>
+            ) : (
+                <p>
+                  {privateExecutionReady
+                    ? 'Submit the Phase 4 executor through Flashbots private transaction flow.'
+                    : routeSupported
+                      ? 'Private submission is enabled only when the borrower is live on the current block.'
+                      : 'This market is outside the current Phase 4 route lock. Stay with WETH debt plus supported LST collateral.'}
+                </p>
+            )}
+          </section>
+
           <div className="detail-grid">
             <div className="detail-card">
               <span className="detail-label">Borrow USD</span>
@@ -207,7 +304,19 @@ export function PositionReviewPanel({
           </section>
 
           <section className="analysis-block">
-            <h3>Verdict</h3>
+            <div className="analysis-block__header">
+              <h3>AI Verdict</h3>
+              <span
+                className={`assistant-chip assistant-chip--small${
+                  explanationSource === 'live' ? ' assistant-chip--live' : ''
+                }`}
+              >
+                {explanationSource === 'live'
+                  ? `Live AI${assistantStatus?.model ? ` · ${assistantStatus.model}` : ''}`
+                  : 'Fallback'}
+              </span>
+            </div>
+            {explanationNote ? <p className="assistant-note assistant-note--inline">{explanationNote}</p> : null}
             <p>{explanation?.verdict ?? 'No verdict yet.'}</p>
           </section>
 

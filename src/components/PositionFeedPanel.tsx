@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { MarketPositionSnapshot } from '../types/opportunity';
 
@@ -8,6 +8,7 @@ type PositionFeedPanelProps = {
   loading: boolean;
   error: string | null;
   selectedUserAddress: string | null;
+  focusRowRequest: { rowKey: string; nonce: number } | null;
   onSelect: (position: MarketPositionSnapshot) => void;
 };
 
@@ -41,15 +42,46 @@ export function PositionFeedPanel({
   loading,
   error,
   selectedUserAddress,
+  focusRowRequest,
   onSelect,
 }: PositionFeedPanelProps): ReactElement {
   const [showAll, setShowAll] = useState(false);
 
   const hotRows = rows.filter((r) => r.status === 'review' || r.status === 'watch');
+  const selectedRowKey = useMemo(() => {
+    const selected = rows.find(
+      (row) => row.userAddress.toLowerCase() === (selectedUserAddress ?? '').toLowerCase(),
+    );
+
+    if (!selected) return null;
+    return `${selected.marketUniqueKey}:${selected.userAddress.toLowerCase()}`;
+  }, [rows, selectedUserAddress]);
+
+  useEffect(() => {
+    if (!selectedRowKey || showAll) return;
+
+    const selectedIsHidden = !hotRows.some(
+      (row) => `${row.marketUniqueKey}:${row.userAddress.toLowerCase()}` === selectedRowKey,
+    );
+
+    if (selectedIsHidden) {
+      setShowAll(true);
+    }
+  }, [hotRows, selectedRowKey, showAll]);
+
   const visibleRows = showAll ? rows : hotRows;
 
+  useEffect(() => {
+    if (!focusRowRequest || loading) return;
+
+    const row = document.querySelector<HTMLElement>(`[data-row-key="${focusRowRequest.rowKey}"]`);
+    if (!row) return;
+
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [focusRowRequest, loading, visibleRows]);
+
   return (
-    <section className="panel">
+    <section className="panel" id="borrower-board">
       <div className="panel__header">
         <div>
           <h2>Borrower Board</h2>
@@ -102,6 +134,7 @@ export function PositionFeedPanel({
                 return (
                   <tr
                     key={row.marketUniqueKey + ':' + row.userAddress}
+                    data-row-key={`${row.marketUniqueKey}:${row.userAddress.toLowerCase()}`}
                     className={rowClass || undefined}
                     onClick={() => onSelect(row)}
                   >

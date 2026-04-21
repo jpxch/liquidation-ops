@@ -5,9 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc --noEmit",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "fmt:check": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
+    "lint:rust": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "test:contracts": "forge test",
+    "check": "pnpm typecheck && pnpm fmt:check && pnpm lint:rust && pnpm test:contracts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

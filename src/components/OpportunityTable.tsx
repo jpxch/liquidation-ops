@@ -28,6 +28,15 @@ function formatStatus(status: Opportunity['status']): string {
   }
 }
 
+function formatPercent(value: number): string {
+  return `${(value * 100).toFixed(2)}%`;
+}
+
+function formatGap(value: number): string {
+  const sign = value < 0 ? '' : '+';
+  return `${sign}${(value * 100).toFixed(2)} pts`;
+}
+
 export function OpportunityTable({
   rows,
   selectedId,
@@ -38,19 +47,22 @@ export function OpportunityTable({
       <div className="panel__header">
         <div>
           <h2>Live Opportunities</h2>
-          <p>Mock Morpho candidates ranked by estimated net value.</p>
+          <p>Live indexed Phase 4 borrowers ranked by proximity to LLTV.</p>
         </div>
       </div>
 
+      {rows.length === 0 ? (
+        <div className="empty-state">No live indexed borrowers are near the Phase 4 route lock right now.</div>
+      ) : (
       <div className="table-wrap">
         <table className="opportunity-table">
           <thead>
             <tr>
               <th>Market</th>
               <th>Borrower</th>
-              <th>HF</th>
-              <th>Net</th>
-              <th>Confidence</th>
+              <th>Borrow USD</th>
+              <th>LTV</th>
+              <th>Gap</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -71,9 +83,9 @@ export function OpportunityTable({
                     </div>
                   </td>
                   <td>{row.borrower}</td>
-                  <td>{row.healthFactor.toFixed(2)}</td>
-                  <td>{formatUsd(row.estimatedNetUsd)}</td>
-                  <td>{row.confidenceScore}</td>
+                  <td>{formatUsd(row.borrowUsd)}</td>
+                  <td>{formatPercent(row.ltvProxy)}</td>
+                  <td>{formatGap(row.distanceToLltv)}</td>
                   <td>
                     <span className={`status-pill status-pill--${row.status}`}>
                       {formatStatus(row.status)}
@@ -85,6 +97,7 @@ export function OpportunityTable({
           </tbody>
         </table>
       </div>
+      )}
     </section>
   );
 }

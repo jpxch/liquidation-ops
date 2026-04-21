@@ -2,14 +2,16 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-const CHAT_URL: &str = "https://api.openai.com/v1/chat/completions";
+use crate::config::build_http_client;
+
+const RESPONSES_URL: &str = "https://api.openai.com/v1/responses";
 
 #[derive(Debug, Error)]
 pub enum OpenAiError {
     #[error("http error: {0}")]
     Http(#[from] reqwest::Error),
 
-    #[error("api returned no choices")]
+    #[error("api returned no text output")]
     NoContent,
 
     #[error("failed to parse model response as json: {0}")]
@@ -26,55 +28,59 @@ pub struct OpenAiClient {
 impl OpenAiClient {
     pub fn new(api_key: String, model: String) -> Self {
         Self {
-            http: Client::new(),
+            http: build_http_client(),
             api_key,
             model,
         }
     }
 
-    /// Send a system + user message and deserialise the JSON reply into `T`.
-    /// The model is instructed to respond with `response_format: json_object`,
-    /// so the content field is always valid JSON when the call succeeds.
+    /// Send a developer + user message through the Responses API and
+    /// deserialise the structured JSON reply into `T`.
     pub async fn chat<T>(&self, system: &str, user: &str) -> Result<T, OpenAiError>
     where
         T: for<'de> serde::Deserialize<'de>,
     {
-        let body = ChatRequest {
+        let body = ResponseRequest {
             model: self.model.clone(),
-            messages: vec![
-                ChatMessage {
-                    role: "system".to_string(),
-                    content: system.to_string(),
+            instructions: system.to_string(),
+            input: vec![ResponseInputItem {
+                role: "user".to_string(),
+                content: vec![ResponseInputText {
+                    kind: "input_text".to_string(),
+                    text: user.to_string(),
+                }],
+            }],
+            text: ResponseTextConfig {
+                format: ResponseFormat {
+                    kind: "json_object".to_string(),
                 },
-                ChatMessage {
-                    role: "user".to_string(),
-                    content: user.to_string(),
-                },
-            ],
-            response_format: ResponseFormat {
-                kind: "json_object".to_string(),
             },
-            max_tokens: 2048,
+            max_output_tokens: 2048,
         };
 
         let response = self
             .http
-            .post(CHAT_URL)
+            .post(RESPONSES_URL)
             .bearer_auth(&self.api_key)
             .json(&body)
             .send()
             .await?
             .error_for_status()?;
 
-        let envelope: ChatResponse = response.json().await?;
-
+        let envelope: ResponseEnvelope = response.json().await?;
         let content = envelope
-            .choices
+            .output
             .into_iter()
-            .next()
-            .ok_or(OpenAiError::NoContent)?
-            .message
-            .content;
+            .filter(|item| item.kind == "message")
+            .flat_map(|item| item.content.into_iter())
+            .find_map(|item| {
+                if item.kind == "output_text" {
+                    item.text
+                } else {
+                    None
+                }
+            })
+            .ok_or(OpenAiError::NoContent)?;
 
         serde_json::from_str(&content).map_err(|e| OpenAiError::Parse(e.to_string()))
     }
@@ -83,17 +89,30 @@ impl OpenAiClient {
 // ── request shapes ───────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize)]
-struct ChatRequest {
+struct ResponseRequest {
     model: String,
-    messages: Vec<ChatMessage>,
-    response_format: ResponseFormat,
-    max_tokens: u32,
+    instructions: String,
+    input: Vec<ResponseInputItem>,
+    text: ResponseTextConfig,
+    max_output_tokens: u32,
 }
 
 #[derive(Debug, Serialize)]
-struct ChatMessage {
+struct ResponseInputItem {
     role: String,
-    content: String,
+    content: Vec<ResponseInputText>,
+}
+
+#[derive(Debug, Serialize)]
+struct ResponseInputText {
+    #[serde(rename = "type")]
+    kind: String,
+    text: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ResponseTextConfig {
+    format: ResponseFormat,
 }
 
 #[derive(Debug, Serialize)]
@@ -105,16 +124,21 @@ struct ResponseFormat {
 // ── response shapes ──────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize)]
-struct ChatResponse {
-    choices: Vec<ChatChoice>,
+struct ResponseEnvelope {
+    output: Vec<ResponseOutputItem>,
 }
 
 #[derive(Debug, Deserialize)]
-struct ChatChoice {
-    message: ChatResponseMessage,
+struct ResponseOutputItem {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    content: Vec<ResponseContentItem>,
 }
 
 #[derive(Debug, Deserialize)]
-struct ChatResponseMessage {
-    content: String,
+struct ResponseContentItem {
+    #[serde(rename = "type")]
+    kind: String,
+    text: Option<String>,
 }

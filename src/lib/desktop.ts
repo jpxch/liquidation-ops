@@ -1,20 +1,45 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import type {
   AiAnomalyReport,
   AiEscalationReport,
   AiPositionRanking,
   AiPostmortem,
+  AssistantStatus,
   DashboardSummary,
+  LiquidationAlertPayload,
   MarketPositionSnapshot,
   MarketSnapshot,
+  MorphoLiquidationCandidateSearchResult,
   MorphoPositionConfirmation,
+  OperatorWalletStatus,
+  PreflightResult,
+  PrivateExecutionAttempt,
   Opportunity,
   OpportunityExplanation,
   PositionReviewExplanation,
 } from '../types/opportunity';
 
+/** Subscribe to background-scanner live liquidation alerts.
+ * Returns an unsubscribe function — call it in a useEffect cleanup. */
+export function onLiquidationAlert(
+  callback: (payload: LiquidationAlertPayload) => void,
+): Promise<() => void> {
+  return listen<LiquidationAlertPayload>('liquidation-alert', (event) => {
+    callback(event.payload);
+  });
+}
+
 export async function getDashboardSummary(): Promise<DashboardSummary> {
   return invoke<DashboardSummary>('get_dashboard_summary');
+}
+
+export async function getAssistantStatus(): Promise<AssistantStatus> {
+  return invoke<AssistantStatus>('get_assistant_status');
+}
+
+export async function getOperatorWalletStatus(): Promise<OperatorWalletStatus> {
+  return invoke<OperatorWalletStatus>('get_operator_wallet_status');
 }
 
 export async function listOpportunities(): Promise<Opportunity[]> {
@@ -58,6 +83,44 @@ export async function confirmMorphoPosition(
   return invoke<MorphoPositionConfirmation>('confirm_morpho_position', {
     marketUniqueKey,
     userAddress,
+  });
+}
+
+export async function findMorphoLiquidationCandidate(): Promise<MorphoLiquidationCandidateSearchResult> {
+  return invoke<MorphoLiquidationCandidateSearchResult>('find_morpho_liquidation_candidate');
+}
+
+export async function submitPrivateMorphoExecution(
+  marketUniqueKey: string,
+  userAddress: string,
+): Promise<PrivateExecutionAttempt> {
+  return invoke<PrivateExecutionAttempt>('submit_private_morpho_execution', {
+    marketUniqueKey,
+    userAddress,
+  });
+}
+
+export async function checkPrivateMorphoExecution(
+  txHash: string,
+  maxBlockNumber: number,
+): Promise<PrivateExecutionAttempt> {
+  return invoke<PrivateExecutionAttempt>('check_private_morpho_execution', {
+    txHash,
+    maxBlockNumber,
+  });
+}
+
+export async function retryPrivateMorphoExecution(
+  marketUniqueKey: string,
+  userAddress: string,
+  previousAttemptNumber: number,
+  previousTxHash: string | null,
+): Promise<PrivateExecutionAttempt> {
+  return invoke<PrivateExecutionAttempt>('retry_private_morpho_execution', {
+    marketUniqueKey,
+    userAddress,
+    previousAttemptNumber,
+    previousTxHash,
   });
 }
 
@@ -111,4 +174,13 @@ export async function aiSpotAnomalies(
 
 export async function aiPostmortem(attemptSummary: string): Promise<AiPostmortem> {
   return invoke<AiPostmortem>('ai_postmortem', { attemptSummary });
+}
+
+// ── Preflight ─────────────────────────────────────────────────────────────────
+
+export async function runPreflight(
+  marketUniqueKey: string,
+  userAddress: string,
+): Promise<PreflightResult> {
+  return invoke<PreflightResult>('run_preflight', { marketUniqueKey, userAddress });
 }

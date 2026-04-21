@@ -1,4 +1,4 @@
-use crate::config::AppConfig;
+use crate::config::{build_http_client, AppConfig};
 use crate::domain::{
     BorrowerCollateralState, BorrowerDebtState, LiquidationEstimate, MorphoPositionConfirmation,
     OnchainMarketParams, OnchainMarketState, OraclePriceInput, TokenInfo,
@@ -59,7 +59,7 @@ impl MorphoConfirmationClient {
             .ok_or(MorphoConfirmError::MissingRpcUrl)?;
 
         Ok(Self {
-            http: Client::new(),
+            http: build_http_client(),
             rpc_url,
             morpho: Address::parse(&config.morpho_contract_address)?,
         })
@@ -820,7 +820,7 @@ fn u512_to_u256(value: U512, label: &'static str) -> Result<U256, MorphoConfirmE
 }
 
 fn decode_words(bytes: &[u8]) -> Result<Vec<[u8; 32]>, MorphoConfirmError> {
-    if bytes.len() % 32 != 0 {
+    if !bytes.len().is_multiple_of(32) {
         return Err(MorphoConfirmError::InvalidResponse(format!(
             "ABI payload is {} bytes, not a multiple of 32",
             bytes.len()

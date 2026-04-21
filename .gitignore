@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 
+# Foundry build artifacts
+cache
+contracts/out
+
 # Environment — never commit real keys
 .env
 .env.*

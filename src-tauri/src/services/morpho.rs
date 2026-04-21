@@ -1,4 +1,4 @@
-use crate::config::AppConfig;
+use crate::config::{build_http_client, AppConfig};
 use crate::domain::{MarketPositionSnapshot, MarketSnapshot, PositionReviewStatus};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -37,9 +37,44 @@ const GET_MARKET_POSITIONS_QUERY: &str = r#"
 query GetMarketPositions($first: Int!, $marketKeys: [String!]) {
   marketPositions(
     first: $first
-    orderBy: SupplyShares
+    orderBy: BorrowShares
     orderDirection: Desc
     where: { marketUniqueKey_in: $marketKeys }
+  ) {
+    items {
+      supplyAssets
+      supplyAssetsUsd
+      borrowAssets
+      borrowAssetsUsd
+      collateral
+      collateralUsd
+      market {
+        uniqueKey
+        loanAsset {
+          symbol
+        }
+        collateralAsset {
+          symbol
+        }
+      }
+      user {
+        address
+      }
+    }
+  }
+}
+"#;
+
+/// Targeted query for the scanner path: filters positions by health factor and
+/// sorts by ascending health factor (most at-risk first). Fetches across all
+/// supplied market keys in a single request.
+const GET_AT_RISK_POSITIONS_QUERY: &str = r#"
+query GetAtRiskPositions($first: Int!, $marketKeys: [String!], $maxHealthFactor: Float) {
+  marketPositions(
+    first: $first
+    orderBy: BorrowShares
+    orderDirection: Desc
+    where: { marketUniqueKey_in: $marketKeys, healthFactor_lte: $maxHealthFactor }
   ) {
     items {
       supplyAssets
@@ -87,11 +122,15 @@ pub struct MorphoClient {
 
 impl MorphoClient {
     pub fn new(config: &AppConfig) -> Self {
+        Self::with_page_size(config, config.morpho_markets_page_size)
+    }
+
+    pub fn with_page_size(config: &AppConfig, page_size: i32) -> Self {
         Self {
-            http: Client::new(),
+            http: build_http_client(),
             endpoint: config.morpho_api_url.clone(),
             chain_id: config.morpho_chain_id,
-            page_size: config.morpho_markets_page_size,
+            page_size,
         }
     }
 
@@ -144,7 +183,7 @@ impl MorphoClient {
                     supply_assets_usd: parse_number(&item.state.supply_assets_usd),
                     liquidity_assets_usd: parse_number(&item.state.liquidity_assets_usd),
                     utilization: parse_number(&item.state.utilization),
-                    lltv: parse_number(&item.lltv),
+                    lltv: parse_wad_ratio(&item.lltv),
                 })
             })
             .collect();
@@ -254,6 +293,101 @@ impl MorphoClient {
 
         Ok(rows)
     }
+
+    /// Fetch positions at risk across multiple market keys in a single API call.
+    /// Uses the health factor filter to directly target positions near or past LLTV.
+    /// `max_health_factor` of 1.05 catches positions within ~5% of the threshold.
+    pub async fn fetch_at_risk_positions(
+        &self,
+        market_keys: &[String],
+        market_lltv_by_key: &std::collections::HashMap<String, f64>,
+        max_health_factor: f64,
+        limit: i32,
+    ) -> Result<Vec<MarketPositionSnapshot>, MorphoError> {
+        let payload = GraphQlRequest {
+            query: GET_AT_RISK_POSITIONS_QUERY,
+            variables: GetAtRiskPositionsVariables {
+                first: limit,
+                market_keys: market_keys.to_vec(),
+                max_health_factor,
+            },
+        };
+
+        let response = self
+            .http
+            .post(&self.endpoint)
+            .json(&payload)
+            .send()
+            .await?
+            .error_for_status()?;
+
+        let envelope: GraphQlEnvelope<GetMarketPositionsData> = response.json().await?;
+
+        if let Some(errors) = envelope.errors {
+            let joined = errors
+                .into_iter()
+                .map(|item| item.message)
+                .collect::<Vec<_>>()
+                .join(" | ");
+
+            return Err(MorphoError::GraphQl(joined));
+        }
+
+        let data = envelope
+            .data
+            .ok_or_else(|| MorphoError::InvalidResponse("missing data field".to_string()))?;
+
+        let rows = data
+            .market_positions
+            .items
+            .into_iter()
+            .filter_map(|item| {
+                let collateral_asset = item.market.collateral_asset?;
+                let borrow_assets_usd = parse_number(&item.borrow_assets_usd);
+                let collateral_usd = parse_number(&item.collateral_usd);
+
+                if borrow_assets_usd <= 0.0 {
+                    return None;
+                }
+
+                let market_lltv = *market_lltv_by_key
+                    .get(&item.market.unique_key)
+                    .unwrap_or(&0.86);
+
+                let ltv_proxy = if collateral_usd > 0.0 {
+                    borrow_assets_usd / collateral_usd
+                } else {
+                    0.0
+                };
+
+                let distance_to_lltv = market_lltv - ltv_proxy;
+                let (status, status_reason) =
+                    classify_position(borrow_assets_usd, collateral_usd, ltv_proxy, market_lltv);
+
+                Some(MarketPositionSnapshot {
+                    user_address: item.user.address,
+                    market_unique_key: item.market.unique_key.clone(),
+                    market_label: format!(
+                        "{} / {}",
+                        collateral_asset.symbol, item.market.loan_asset.symbol
+                    ),
+                    supply_assets: parse_number(&item.supply_assets),
+                    supply_assets_usd: parse_number(&item.supply_assets_usd),
+                    borrow_assets: parse_number(&item.borrow_assets),
+                    borrow_assets_usd,
+                    collateral: parse_number(&item.collateral),
+                    collateral_usd,
+                    lltv: market_lltv,
+                    ltv_proxy,
+                    distance_to_lltv,
+                    status,
+                    status_reason,
+                })
+            })
+            .collect();
+
+        Ok(rows)
+    }
 }
 
 fn classify_position(
@@ -323,6 +457,14 @@ struct GetMarketsVariables {
 struct GetMarketPositionsVariables {
     first: i32,
     market_keys: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GetAtRiskPositionsVariables {
+    first: i32,
+    market_keys: Vec<String>,
+    max_health_factor: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -412,5 +554,15 @@ fn parse_number(value: &Value) -> f64 {
         Value::Number(number) => number.as_f64().unwrap_or(0.0),
         Value::String(text) => text.parse::<f64>().unwrap_or(0.0),
         _ => 0.0,
+    }
+}
+
+fn parse_wad_ratio(value: &Value) -> f64 {
+    let parsed = parse_number(value);
+
+    if parsed > 1_000_000.0 {
+        parsed / 1e18
+    } else {
+        parsed
     }
 }

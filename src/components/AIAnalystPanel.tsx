@@ -1,9 +1,12 @@
 import type { ReactElement } from 'react';
-import type { Opportunity, OpportunityExplanation } from '../types/opportunity';
+import type { AssistantStatus, Opportunity, OpportunityExplanation } from '../types/opportunity';
 
 type AIAnalystPanelProps = {
+  assistantStatus: AssistantStatus | null;
   opportunity: Opportunity | null;
   explanation: OpportunityExplanation | null;
+  source: 'live' | 'fallback' | null;
+  note: string | null;
   loading: boolean;
 };
 
@@ -15,9 +18,21 @@ function formatUsd(value: number): string {
   }).format(value);
 }
 
+function formatPercent(value: number): string {
+  return `${(value * 100).toFixed(2)}%`;
+}
+
+function formatGap(value: number): string {
+  const sign = value < 0 ? '' : '+';
+  return `${sign}${(value * 100).toFixed(2)} pts`;
+}
+
 export function AIAnalystPanel({
+  assistantStatus,
   opportunity,
   explanation,
+  source,
+  note,
   loading,
 }: AIAnalystPanelProps): ReactElement {
   return (
@@ -25,8 +40,19 @@ export function AIAnalystPanel({
       <div className="panel__header">
         <div>
           <h2>AI Analyst</h2>
-          <p>Deterministic explanation now. Real model integration next.</p>
+          <p>
+            {source === 'live'
+              ? 'Live OpenAI briefing for the selected borrower.'
+              : assistantStatus?.enabled
+                ? 'Local fallback briefing while the live assistant is unavailable.'
+                : 'Local fallback briefing until the live assistant is configured.'}
+          </p>
         </div>
+        <span className={`assistant-chip${source === 'live' ? ' assistant-chip--live' : ''}`}>
+          {source === 'live'
+            ? `Live AI${assistantStatus?.model ? ` · ${assistantStatus.model}` : ''}`
+            : 'Fallback'}
+        </span>
       </div>
 
       {!opportunity ? (
@@ -35,22 +61,24 @@ export function AIAnalystPanel({
         <div className="empty-state">Analyzing candidate…</div>
       ) : (
         <div className="ai-panel__body">
+          {note ? <div className="assistant-note">{note}</div> : null}
+
           <div className="detail-grid">
             <div className="detail-card">
               <span className="detail-label">Verdict</span>
               <strong>{explanation?.verdict ?? 'No verdict yet'}</strong>
             </div>
             <div className="detail-card">
-              <span className="detail-label">Projected Net</span>
-              <strong>{formatUsd(opportunity.estimatedNetUsd)}</strong>
+              <span className="detail-label">Borrow USD</span>
+              <strong>{formatUsd(opportunity.borrowUsd)}</strong>
             </div>
             <div className="detail-card">
-              <span className="detail-label">Confidence</span>
-              <strong>{opportunity.confidenceScore}/100</strong>
+              <span className="detail-label">Proxy LTV</span>
+              <strong>{formatPercent(opportunity.ltvProxy)}</strong>
             </div>
             <div className="detail-card">
-              <span className="detail-label">Health Factor</span>
-              <strong>{opportunity.healthFactor.toFixed(2)}</strong>
+              <span className="detail-label">Gap to LLTV</span>
+              <strong>{formatGap(opportunity.distanceToLltv)}</strong>
             </div>
           </div>
 

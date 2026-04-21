@@ -10,12 +10,14 @@ import type {
   AiEscalationReport,
   AiPositionRanking,
   AiPostmortem,
+  AssistantStatus,
   MarketSnapshot,
 } from '../types/opportunity';
 
 type Tab = 'ranking' | 'escalations' | 'anomalies' | 'postmortem';
 
 type AiInsightsPanelProps = {
+  assistantStatus: AssistantStatus | null;
   selectedMarket: MarketSnapshot | null;
 };
 
@@ -32,7 +34,10 @@ const SEVERITY_CLASS: Record<string, string> = {
   low: 'badge badge--muted',
 };
 
-export function AiInsightsPanel({ selectedMarket }: AiInsightsPanelProps): ReactElement {
+export function AiInsightsPanel({
+  assistantStatus,
+  selectedMarket,
+}: AiInsightsPanelProps): ReactElement {
   const [activeTab, setActiveTab] = useState<Tab>('ranking');
 
   const [ranking, setRanking] = useState<AiPositionRanking | null>(null);
@@ -89,11 +94,18 @@ export function AiInsightsPanel({ selectedMarket }: AiInsightsPanelProps): React
         <div>
           <h2>AI Insights</h2>
           <p>
-            {selectedMarket
-              ? `Analysing ${selectedMarket.market}`
-              : 'Select a market above to enable analysis.'}
+            {assistantStatus?.enabled
+              ? selectedMarket
+                ? `Analysing ${selectedMarket.market} with ${assistantStatus.model ?? 'OpenAI'}`
+                : 'Select a market above to enable analysis.'
+              : assistantStatus?.summary ?? 'Checking assistant status…'}
           </p>
         </div>
+        <span className={`assistant-chip${assistantStatus?.enabled ? ' assistant-chip--live' : ''}`}>
+          {assistantStatus?.enabled
+            ? `Live AI${assistantStatus.model ? ` · ${assistantStatus.model}` : ''}`
+            : 'Fallback'}
+        </span>
       </div>
 
       <nav className="ai-insights-panel__tabs">
@@ -116,6 +128,7 @@ export function AiInsightsPanel({ selectedMarket }: AiInsightsPanelProps): React
 
         {activeTab === 'postmortem' ? (
           <PostmortemTab
+            assistantEnabled={assistantStatus?.enabled ?? false}
             input={postmortemInput}
             onInputChange={setPostmortemInput}
             onSubmit={(e) => void runPostmortem(e)}
@@ -124,10 +137,16 @@ export function AiInsightsPanel({ selectedMarket }: AiInsightsPanelProps): React
           />
         ) : (
           <>
+            {!assistantStatus?.enabled ? (
+              <div className="assistant-note">
+                The live assistant is not configured yet. Add `OPENAI_API_KEY` to unlock ranking,
+                escalations, anomaly scans, and postmortems.
+              </div>
+            ) : null}
             <button
               className="ai-run-btn"
               onClick={() => void runAnalysis()}
-              disabled={!selectedMarket || loading}
+              disabled={!selectedMarket || loading || !assistantStatus?.enabled}
             >
               {loading ? 'Running…' : `Run ${activeTab}`}
             </button>
@@ -222,6 +241,7 @@ function AnomaliesResult({ data }: { data: AiAnomalyReport }): ReactElement {
 }
 
 type PostmortemTabProps = {
+  assistantEnabled: boolean;
   input: string;
   onInputChange: (v: string) => void;
   onSubmit: (e: FormEvent) => void;
@@ -230,6 +250,7 @@ type PostmortemTabProps = {
 };
 
 function PostmortemTab({
+  assistantEnabled,
   input,
   onInputChange,
   onSubmit,
@@ -242,6 +263,12 @@ function PostmortemTab({
         <label className="postmortem-form__label" htmlFor="postmortem-input">
           Describe the failed attempt (market, position, what happened, error message):
         </label>
+        {!assistantEnabled ? (
+          <div className="assistant-note">
+            The live assistant is disabled right now, so postmortems are unavailable until
+            `OPENAI_API_KEY` is configured.
+          </div>
+        ) : null}
         <textarea
           id="postmortem-input"
           className="postmortem-form__textarea"
@@ -250,7 +277,11 @@ function PostmortemTab({
           rows={5}
           placeholder="e.g. Attempted to liquidate 0xabc… on wstETH/USDC at block 21_345_000. Transaction reverted with 'not liquidatable'. Health factor was 0.994 at the time of submission."
         />
-        <button type="submit" className="ai-run-btn" disabled={!input.trim() || loading}>
+        <button
+          type="submit"
+          className="ai-run-btn"
+          disabled={!assistantEnabled || !input.trim() || loading}
+        >
           {loading ? 'Analysing…' : 'Generate Postmortem'}
         </button>
       </form>
